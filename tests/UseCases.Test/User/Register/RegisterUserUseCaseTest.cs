@@ -1,0 +1,83 @@
+﻿using MyRecipeBook.Application.UseCases.User.Register;
+using CommonTestUtilities.Requests;
+using FluentAssertions;
+using CommonTestUtilities.Mapper;
+using CommonTestUtilities.Cryptography;
+using CommonTestUtilities.Repositories;
+using MyRecipeBook.Exceptions.ExceptionsBase;
+using MyRecipeBook.Exceptions;
+using CommonTestUtilities.Tokens;
+using MyRecipeBook.Domain.Extensions;
+
+namespace UseCases.Test.User.Register
+{
+    public class RegisterUserUseCaseTest
+    {
+        [Fact]
+        public async Task Success()
+        {
+            var request = RequestRegisterUserJsonBuilder.Build();
+
+            var useCase = CreateUseCase();
+
+            var result = await useCase.Execute(request);
+
+            result.Should().NotBeNull();
+            result.Tokens.Should().NotBeNull();
+            result.Tokens.AccessToken.Should().NotBeNullOrEmpty();
+            result.Name.Should().Be(request.Name);
+        }
+
+        [Fact]
+        public async Task Error_Email_Already_Registered()
+        {
+            var request = RequestRegisterUserJsonBuilder.Build();
+
+            var useCase = CreateUseCase(request.Email);
+
+            Func<Task> act = async () => await useCase.Execute(request);
+
+            (await act.Should().ThrowAsync<ErrorOnValidationException>())
+                .Where(e => e.GetErrorMessages().Count == 1 && e.GetErrorMessages().Contains(ResourceMessagesException.EMAIL_ALREADY_REGISTERED));
+        }
+
+        [Fact]
+        public async Task Error_Name_Empty()
+        {
+            var request = RequestRegisterUserJsonBuilder.Build();
+            request.Name = string.Empty;
+
+            var useCase = CreateUseCase();
+
+            Func<Task> act = async () => await useCase.Execute(request);
+
+            (await act.Should().ThrowAsync<ErrorOnValidationException>())
+                .Where(e => e.GetErrorMessages().Count == 1 && e.GetErrorMessages().Contains(ResourceMessagesException.NAME_EMPTY));
+        }
+
+        private static RegisterUserUseCase CreateUseCase(string? email = null)
+        {
+            var readOnlyRepositoryBuilder = new UserReadOnlyRepositoryBuilder();
+            var writeRepository = UserWriteOnlyRepositoryBuilder.Build();
+            var accessTokenGenerator = JwtTokenGeneratorBuilder.Build();
+            var passwordEncripter = PasswordEncripterBuilder.Build();
+            var unitOfWork = UnitOfWorkBuilder.Build();
+            var mapper = MapperBuilder.Build();
+            var refreshTokenGenerator = RefreshTokenGeneratorBuilder.Build();
+            var tokenRepository = new TokenRepositoryBuilder().Build();
+
+            if (email.NotEmpty())
+                readOnlyRepositoryBuilder.ExistActiveUserWithEmail(email);
+
+            return new RegisterUserUseCase(
+                writeRepository,
+                readOnlyRepositoryBuilder.Build(),
+                accessTokenGenerator,
+                passwordEncripter,
+                unitOfWork,
+                mapper,
+                refreshTokenGenerator,
+                tokenRepository);
+        }
+    }
+}
